@@ -98,7 +98,8 @@ visible.
 |---|---|
 | 27.2.1 | Tested: menus, quick and repeated reveals, sleep, restart, logout |
 | 27.0 to 27.3 | Likely: Apple's binaries in these versions contain the notification names |
-| 26 and older | Probably, but untested. [Please help confirm it](#help-test-it) |
+| 26.7, 15.8 | Builds and passes its tests in CI, and recognises the menu bar window there. The notifications are untested. [Please help confirm them](#help-test-it) |
+| Older | Unknown; needs macOS 13 or later to run |
 
 Several displays: a menu bar showing on any display hides SketchyBar on all of them.
 This is untested.
@@ -126,9 +127,10 @@ No one has reported seeing them fire on macOS 26 or older yet. One probe that sa
 nothing on 26.5.1 never revealed the menu bar while it listened, so it does not settle
 the question either way.
 
-The startup check, which reads the menu bar's window directly, is the more
-version-specific part. macOS 26 is reported to draw the menu bar in a Control Center
-window, which is recognised but untested.
+The startup check reads the menu bar's window directly. On macOS 15.8, 26.7 and 27.2
+the menu bar is the same kind of window: a full-width "Window Server" window on
+layer 24. Control Center's small windows next to it are the status icons, not the menu
+bar.
 
 ### Help test it
 

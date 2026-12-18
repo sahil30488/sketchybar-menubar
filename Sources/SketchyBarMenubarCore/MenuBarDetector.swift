@@ -1,17 +1,18 @@
 // Decides from a list of on-screen windows whether the native menu bar is showing.
 //
-// With "Automatically hide and show the menu bar" on, macOS draws the menu bar in a
-// window that is on screen only while it is shown or sliding. Which process owns that
-// window, and on which layer, depends on the macOS version:
+// macOS draws the menu bar in a "Window Server" window on layer 24 that spans the
+// display's width. With "Automatically hide and show the menu bar" on, that window is
+// on screen only while the menu bar is shown or sliding. Seen on:
 //
-//   macOS 27.2:  "Window Server" on layer 24, at the top of the display while shown.
-//                Measured on 27.2.1.
-//   macOS 26:    "Control Center" on layer 25, from y = -height (hidden) to 0 (shown).
-//                Reported in malpern/sketchybar-toggle#8; not verified here.
+//   macOS 27.2.1  (1470 x 33, notched laptop; hidden and shown)
+//   macOS 26.7.3  (1024 x 30, GitHub Actions runner; shown)
+//   macOS 15.8.3  (1024 x 24, GitHub Actions runner; shown)
 //
-// A trap on 27.2: while the menu bar is hidden, MenuBarAgent keeps an invisible window
-// of the same size on layer 25 at the top of the screen. It is not the menu bar, so
-// windows are matched by owner as well as layer.
+// Two look-alikes to ignore, so windows are matched by owner, layer and full width:
+// - Control Center draws each menu bar status icon (Wi-Fi, clock, ...) in its own small
+//   window on layer 25, which slides along with the menu bar.
+// - On 27.2, while the menu bar is hidden, MenuBarAgent keeps an invisible window of
+//   the menu bar's exact size on layer 25 at the top of the screen.
 
 public struct Rect: Equatable, Codable, Sendable {
     public var x: Double
@@ -48,8 +49,7 @@ public enum MenuBarDetector {
     }
 
     public static let knownLayouts: [Layout] = [
-        Layout(owner: "Window Server", layer: 24),   // macOS 27.2
-        Layout(owner: "Control Center", layer: 25),  // macOS 26 (reported)
+        Layout(owner: "Window Server", layer: 24),  // macOS 15.8 to 27.2
     ]
 
     // Taller than any menu bar, including on displays with a notch.

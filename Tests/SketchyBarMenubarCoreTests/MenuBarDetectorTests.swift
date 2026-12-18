@@ -33,23 +33,52 @@ final class MenuBarDetectorTests: XCTestCase {
         XCTAssertNil(MenuBarDetector.display(ofMenuBar: shield, displays: [laptop]))
     }
 
-    // MARK: macOS 26, reported in malpern/sketchybar-toggle#8 (not measured here)
+    // MARK: macOS 26.7.3 and 15.8.3, from GitHub Actions runners (menu bar always shown)
 
-    func testMacOS26SlidingStates() {
-        let states: [(y: Double, visible: Bool)] = [(-30, false), (-24, true), (-6, true), (0, true)]
-        for state in states {
-            let windows = [window("Control Center", layer: 25, 0, state.y, 1470, 30)]
-            XCTAssertEqual(
-                MenuBarDetector.menuBarVisible(windows: windows, displays: [laptop]), state.visible,
-                "Control Center menu bar at y = \(state.y)"
-            )
-        }
+    let runnerDisplay = Rect(x: 0, y: 0, width: 1024, height: 768)
+
+    func testMacOS26RunnerShown() {
+        let windows = [
+            window("Control Center", layer: 25, 805, 0, 31, 30),
+            window("Control Center", layer: 25, 836, 0, 42, 30),
+            window("Control Center", layer: 25, 878, 0, 146, 30),
+            window("Window Server", layer: 24, 0, 0, 1024, 30),
+        ]
+        XCTAssertTrue(MenuBarDetector.menuBarVisible(windows: windows, displays: [runnerDisplay]))
     }
 
-    // Control Center also owns the small status item windows (Wi-Fi, battery, ...).
-    func testSmallControlCenterWindowsAreNotTheMenuBar() {
-        let windows = [window("Control Center", layer: 25, 1300, 0, 40, 30)]
-        XCTAssertFalse(MenuBarDetector.menuBarVisible(windows: windows, displays: [laptop]))
+    func testMacOS15RunnerShown() {
+        let windows = [
+            window("Spotlight", layer: 25, 813, 0, 31, 24),
+            window("Control Center", layer: 25, 844, 0, 34, 24),
+            window("Control Center", layer: 25, 878, 0, 146, 24),
+            window("Window Server", layer: 24, 0, 0, 1024, 24),
+        ]
+        XCTAssertTrue(MenuBarDetector.menuBarVisible(windows: windows, displays: [runnerDisplay]))
+    }
+
+    // The status icon windows alone (as while the menu bar window has slid away) do not
+    // count as the menu bar.
+    func testStatusIconWindowsAreNotTheMenuBar() {
+        let windows = [
+            window("Control Center", layer: 25, 836, 0, 42, 30),
+            window("Control Center", layer: 25, 878, 0, 146, 30),
+        ]
+        XCTAssertFalse(MenuBarDetector.menuBarVisible(windows: windows, displays: [runnerDisplay]))
+    }
+
+    // MARK: Sliding
+
+    // While it slides, the menu bar window moves from y = -height to 0.
+    func testSlidingMenuBarCountsAsShownUntilFullyGone() {
+        let states: [(y: Double, visible: Bool)] = [(-33, false), (-40, false), (-24, true), (-6, true), (0, true)]
+        for state in states {
+            let windows = [window("Window Server", layer: 24, 0, state.y, 1470, 33)]
+            XCTAssertEqual(
+                MenuBarDetector.menuBarVisible(windows: windows, displays: [laptop]), state.visible,
+                "menu bar window at y = \(state.y)"
+            )
+        }
     }
 
     // MARK: Matching rules
