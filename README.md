@@ -8,7 +8,7 @@ It reacts to the menu bar itself, not to the pointer, and uses no CPU while idle
 
 ![Before: with sketchybar-toggle, SketchyBar comes back over an open menu. After: with sketchybar-menubar, it stays hidden until the menu closes.](docs/demo.gif)
 
-Before and after, recorded on macOS 27.2.1 ([MP4](docs/demo.mp4)). The same pointer
+Before and after, recorded on macOS 27.2.1 ([full-resolution MP4, 60 fps](docs/demo.mp4)). The same pointer
 moves open the File menu: with a pointer-based tool SketchyBar comes back on top of the
 menu bar, and with sketchybar-menubar it stays hidden until the menu closes.
 
