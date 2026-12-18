@@ -35,6 +35,12 @@ brew install sahil30488/tap/sketchybar-menubar
 brew services start sketchybar-menubar   # runs now and at every login
 ```
 
+In a Brewfile, mark it as trusted, as Homebrew requires for third-party taps:
+
+```ruby
+brew "sahil30488/tap/sketchybar-menubar", trusted: true
+```
+
 Or build it yourself (needs the Xcode Command Line Tools):
 
 ```sh
