@@ -1,0 +1,79 @@
+name: Menu bar probe
+
+# End-to-end check on real macOS: turns on menu bar auto-hide, moves the pointer to the
+# top edge and away three times, and requires sketchybar-menubar to see the window
+# server's notifications (1302 shown, 1301 hidden) and send the matching commands.
+# Runs weekly too, so a new runner image (a new macOS) is checked without a code change.
+#
+# Not covered here: opening menus, the macOS 27.2 MenuBarAgent shield (notched displays
+# only) and several displays.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"  # Mondays 06:00 UTC
+  workflow_dispatch:
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-latest]  # macos-latest is macOS 26 as of December 2026
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sw_vers
+      - name: Build
+        run: |
+          swift build -c release
+          swiftc -O .github/probe/move.swift -o "$RUNNER_TEMP/move"
+      - name: Turn on menu bar auto-hide
+        run: |
+          # Writing the preference alone does not apply it to a running session;
+          # System Events applies it live, like System Settings does.
+          osascript -e 'tell application "System Events" to tell dock preferences to set autohide menu bar to true'
+          "$RUNNER_TEMP/move" 500 400
+          sleep 6
+          if .build/release/sketchybar-menubar --dump-windows | grep -q '"menuBarVisible" : true'; then
+            echo "::error::The menu bar is still showing with auto-hide on, so the probe cannot run"
+            exit 1
+          fi
+      - name: Reveal and hide the menu bar three times
+        run: |
+          bin=.build/release/sketchybar-menubar
+          SKETCHYBAR_BIN="$PWD/.github/probe/fake-sketchybar.sh" $bin --debug 2> "$RUNNER_TEMP/debug.log" &
+          pid=$!
+          sleep 3
+          for i in 1 2 3; do
+            "$RUNNER_TEMP/move" 500 0
+            sleep 2
+            "$RUNNER_TEMP/move" 500 400
+            sleep 4
+          done
+          kill $pid
+          sleep 1
+          echo "== sketchybar-menubar --debug"
+          cat "$RUNNER_TEMP/debug.log"
+          echo "== commands sent to the stand-in sketchybar"
+          grep -- '--bar' "$RUNNER_TEMP/fakebar.log"
+      - name: Check the results
+        run: |
+          shown=$(grep -c 'notification 1302' "$RUNNER_TEMP/debug.log" || true)
+          hidden=$(grep -c 'notification 1301' "$RUNNER_TEMP/debug.log" || true)
+          echo "1302 (shown): $shown, 1301 (hidden): $hidden"
+          # Startup shows the bar, then each round hides and shows it again; quitting
+          # shows it once more.
+          expected=$(printf -- '--bar hidden=%s\n' off on off on off on off off)
+          actual=$(grep -- '--bar' "$RUNNER_TEMP/fakebar.log")
+          status=0
+          [ "$shown" -ge 3 ] || { echo "::error::expected 3 menu bar shown notifications, got $shown"; status=1; }
+          [ "$hidden" -ge 3 ] || { echo "::error::expected 3 menu bar hidden notifications, got $hidden"; status=1; }
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::sketchybar commands differ from the expected sequence"
+            diff <(echo "$expected") <(echo "$actual") || true
+            status=1
+          fi
+          exit $status

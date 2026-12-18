@@ -96,8 +96,11 @@ final class MenuBarDetectorTests: XCTestCase {
         XCTAssertFalse(MenuBarDetector.menuBarVisible(windows: windows, displays: [laptop]))
     }
 
-    func testNoWindowsMeansHidden() {
-        XCTAssertFalse(MenuBarDetector.menuBarVisible(windows: [], displays: [laptop]))
+    // macOS 15.8.3 and 26.7.3 runners with auto-hide on and the menu bar hidden: no
+    // candidate windows are left at all (the status icons leave with the menu bar, and
+    // these versions have no MenuBarAgent shield).
+    func testMacOS15And26RunnersHidden() {
+        XCTAssertFalse(MenuBarDetector.menuBarVisible(windows: [], displays: [runnerDisplay]))
     }
 
     // MARK: Several displays (synthetic layouts)

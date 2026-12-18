@@ -24,7 +24,7 @@ the pointer moves away. That guess breaks in common cases:
 - macOS with **"Automatically hide and show the menu bar"** turned on
   (System Settings > Control Center). It warns at startup if this looks off.
 - SketchyBar.
-- Tested on **macOS 27.2.1** only. See [Compatibility](#compatibility).
+- Tested on **macOS 15.8, 26.7 and 27.2.1**. See [Compatibility](#compatibility).
 
 ## Install
 
@@ -98,13 +98,13 @@ visible.
 |---|---|
 | 27.2.1 | Tested: menus, quick and repeated reveals, sleep, restart, logout |
 | 27.0 to 27.3 | Likely: Apple's binaries in these versions contain the notification names |
-| 26.7, 15.8 | Builds and passes its tests in CI, and recognises the menu bar window there. The notifications are untested. [Please help confirm them](#help-test-it) |
+| 26.7, 15.8 | Tested in CI on every push and weekly: with auto-hide on, a scripted pointer reveals and hides the menu bar three times, and the notifications, window check and SketchyBar commands are all checked. Menus are not covered there |
 | Older | Unknown; needs macOS 13 or later to run |
 
 Several displays: a menu bar showing on any display hides SketchyBar on all of them.
 This is untested.
 
-### Why older versions will probably work
+### Why it works across versions
 
 The two notifications are not new to macOS 27:
 
@@ -123,9 +123,10 @@ The two notifications are not new to macOS 27:
   Both only turn it on for macOS 27, because the problem they fix first appeared there,
   not because the notifications are missing before it.
 
-No one has reported seeing them fire on macOS 26 or older yet. One probe that saw
-nothing on 26.5.1 never revealed the menu bar while it listened, so it does not settle
-the question either way.
+They are confirmed on macOS 15.8 and 26.7 by this project's
+[menu bar probe](.github/workflows/menubar-probe.yml), which runs on GitHub's macOS
+runners. An earlier probe elsewhere that saw nothing on 26.5.1 never revealed the menu
+bar while it listened.
 
 The startup check reads the menu bar's window directly. On macOS 15.8, 26.7 and 27.2
 the menu bar is the same kind of window: a full-width "Window Server" window on
@@ -134,7 +135,7 @@ bar.
 
 ### Help test it
 
-If you run a macOS version other than 27.2, please open an issue with:
+If you run a macOS version not listed above, please open an issue with:
 
 1. The output of `sketchybar-menubar --debug` while you move the pointer to the top
    edge and away again. On a working system you see `notification 1302` and then
