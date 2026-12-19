@@ -58,6 +58,37 @@ if options.dumpWindows {
     exit(0)
 }
 
+// MARK: - One copy at a time
+
+// Two copies would fight over the bar, for example the brew service and a copy started
+// from sketchybarrc. An exclusive lock on a file decides which one runs; macOS releases
+// it when the holder exits, even after a crash. It retries for 3 s first, because
+// `pkill -x sketchybar-menubar; sketchybar-menubar &` (from the README) starts the new
+// copy before the old one has finished exiting. A copy that gives up exits without
+// touching the bar, which the other copy owns.
+let lockPath = FileManager.default.temporaryDirectory
+    .appendingPathComponent("sketchybar-menubar.lock").path
+let lockFD = open(lockPath, O_RDWR | O_CREAT, 0o644)
+if lockFD >= 0 {
+    var locked = flock(lockFD, LOCK_EX | LOCK_NB) == 0
+    for _ in 0..<30 where !locked {
+        usleep(100_000)
+        locked = flock(lockFD, LOCK_EX | LOCK_NB) == 0
+    }
+    if !locked {
+        let holder = (try? String(contentsOfFile: lockPath, encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "?"
+        log("another sketchybar-menubar is already running (PID \(holder)), so this one exits."
+            + " Run only one: either `brew services start sketchybar-menubar` or a copy"
+            + " started from sketchybarrc")
+        exit(1)
+    }
+    ftruncate(lockFD, 0)
+    _ = "\(getpid())\n".withCString { write(lockFD, $0, strlen($0)) }
+} else {
+    log("warning: could not open \(lockPath), so a second copy would not be noticed")
+}
+
 let debugEnabled = options.debug
 @Sendable func debug(_ message: String) {
     if debugEnabled { log(message) }
@@ -68,6 +99,12 @@ let debugEnabled = options.debug
 guard let cli = SketchyBarCLI.find() else {
     log("sketchybar not found on PATH; set SKETCHYBAR_BIN to its full path")
     exit(1)
+}
+// sketchybar-toggle is the tool most users come from. Running both makes them fight.
+for (pid, name) in System.processNames() where name == "sketchybar-toggle" {
+    log("warning: sketchybar-toggle is also running (PID \(pid)). It hides and shows"
+        + " SketchyBar too, so the two will fight. Stop it, and remove it from sketchybarrc"
+        + " or `brew services stop sketchybar-toggle`")
 }
 debug("version \(version) on \(System.macOSVersion), using \(cli.path)")
 

@@ -41,6 +41,21 @@ enum System {
         return (value as? NSNumber)?.boolValue
     }
 
+    // Names of all running processes, as the kernel reports them (at most 32
+    // characters). Needs no permissions.
+    static func processNames() -> [(pid: pid_t, name: String)] {
+        let count = proc_listallpids(nil, 0)
+        guard count > 0 else { return [] }
+        var pids = [pid_t](repeating: 0, count: Int(count) * 2)
+        let filled = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+        guard filled > 0 else { return [] }
+        return pids.prefix(Int(filled)).compactMap { pid in
+            var buffer = [CChar](repeating: 0, count: 64)
+            guard pid > 0, proc_name(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }
+            return (pid, String(cString: buffer))
+        }
+    }
+
     static var macOSVersion: String {
         ProcessInfo.processInfo.operatingSystemVersionString
     }

@@ -32,6 +32,11 @@ final class FakeBar: BarCommands, @unchecked Sendable {
     func reportsHidden() -> Bool? {
         lock.withLock { _reachable ? _hidden : nil }
     }
+
+    // Another program changing the bar, without going through BarVisibility.
+    func changedElsewhere(hidden: Bool) {
+        lock.withLock { _hidden = hidden }
+    }
 }
 
 final class BarVisibilityTests: XCTestCase {
@@ -103,6 +108,58 @@ final class BarVisibilityTests: XCTestCase {
         bar.waitUntilIdle()
         XCTAssertEqual(fake.commands, [false, false, false])
     }
+
+    // Something else hid the bar while it was shown. The next "show" must still be sent,
+    // and the conflict is reported once.
+    func testChangeByAnotherProgramIsDetectedAndOverridden() {
+        let fake = FakeBar()
+        let logged = LogRecorder()
+        let bar = BarVisibility(commands: fake, log: logged.record)
+        bar.setHidden(false)
+        bar.waitUntilIdle()
+
+        fake.changedElsewhere(hidden: true)
+        bar.setHidden(false)
+        bar.waitUntilIdle()
+        XCTAssertFalse(fake.hidden, "the show request was sent, not skipped")
+        XCTAssertEqual(logged.messages.count, 1)
+        XCTAssertTrue(logged.messages[0].contains("something else"))
+    }
+
+    func testConflictWarningIsLoggedOncePerRun() {
+        let fake = FakeBar()
+        let logged = LogRecorder()
+        let bar = BarVisibility(commands: fake, log: logged.record)
+        bar.setHidden(false)
+        for _ in 0..<5 {
+            bar.waitUntilIdle()
+            fake.changedElsewhere(hidden: true)
+            bar.setHidden(false)
+        }
+        bar.waitUntilIdle()
+        XCTAssertEqual(logged.messages.count, 1)
+    }
+
+    func testNoWarningWhenNothingElseChangedTheBar() {
+        let fake = FakeBar()
+        let logged = LogRecorder()
+        let bar = BarVisibility(commands: fake, log: logged.record)
+        for hidden in [true, false, true, false, false, true] { bar.setHidden(hidden) }
+        bar.waitUntilIdle()
+        XCTAssertTrue(logged.messages.isEmpty)
+    }
+
+    // Before the first confirmed change there is nothing to compare with.
+    func testNoWarningBeforeTheFirstConfirmedChange() {
+        let fake = FakeBar()
+        let logged = LogRecorder()
+        let bar = BarVisibility(commands: fake, log: logged.record)
+        fake.changedElsewhere(hidden: true)
+        bar.setHidden(false)
+        bar.waitUntilIdle()
+        XCTAssertTrue(logged.messages.isEmpty)
+        XCTAssertFalse(fake.hidden)
+    }
 }
 
 final class LogRecorder: @unchecked Sendable {
@@ -112,4 +169,5 @@ final class LogRecorder: @unchecked Sendable {
     var record: @Sendable (String) -> Void {
         { [self] message in lock.withLock { _messages.append(message) } }
     }
+
 }

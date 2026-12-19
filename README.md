@@ -67,7 +67,8 @@ pkill -x sketchybar-menubar
 sketchybar-menubar &
 ```
 
-Run only one copy, either way. If you used sketchybar-toggle, stop it first.
+Run only one copy, either way: a second copy notices the first and exits. If you used
+sketchybar-toggle, stop it first. See [Conflicts](#conflicts).
 
 ## Usage
 
@@ -179,6 +180,28 @@ If you run a macOS version not listed above, please open an issue with:
 
 Reports from setups with several displays are just as welcome.
 
+## Conflicts
+
+Anything else that runs `sketchybar --bar hidden=...` fights with sketchybar-menubar,
+and SketchyBar then hides or comes back at the wrong moments. Common causes:
+
+- a second copy of sketchybar-menubar, for example the brew service plus a copy started
+  from `sketchybarrc`
+- sketchybar-toggle
+- your own scripts, or AeroSpace callbacks that hide the bar
+
+What it does about each, without polling:
+
+| Conflict | Noticed | What happens |
+|---|---|---|
+| A second copy | At startup | It waits up to 3 s for the first to exit (so `pkill -x sketchybar-menubar; sketchybar-menubar &` works), then exits without touching the bar |
+| sketchybar-toggle running | At startup | Logs a warning naming its PID |
+| Anything else changing the bar | At the next menu bar notification | Logs a warning once per run, then sets the bar as the menu bar requires |
+
+The last check asks SketchyBar for its state before each change, so it costs one extra
+query per notification and nothing while idle. A `sketchybar --reload` while the menu
+bar shows can trigger it once, harmlessly.
+
 ## Troubleshooting
 
 ### Check the log
@@ -193,6 +216,9 @@ tail -f "$(brew --prefix)/var/log/sketchybar-menubar.log"
 |---|---|
 | `warning: the menu bar is gone but notification 1301 never arrived` | macOS may have changed its notifications. Please open an issue with the log |
 | `SLSRegisterNotifyProc not found` or `could not register for notification` | This macOS version is not supported; SketchyBar was left visible |
+| `another sketchybar-menubar is already running` | A second copy started and exited. Run only one: the brew service or a copy from sketchybarrc |
+| `sketchybar-toggle is also running` | Stop sketchybar-toggle, which hides and shows the bar too |
+| `something else set SketchyBar to hidden=...` | Another tool, script or AeroSpace callback changes the bar. See [Conflicts](#conflicts) |
 | `could not set hidden=... (is SketchyBar running?)` | SketchyBar was not running, often right after login, before it started |
 | `"Automatically hide and show the menu bar" is not set to Always or On Desktop Only` | Auto-hide is off, so it exited and left SketchyBar visible. Turn the setting on, then restart the service |
 
