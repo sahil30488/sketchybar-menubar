@@ -27,6 +27,11 @@ func log(_ message: String) {
     FileHandle.standardError.write(Data("sketchybar-menubar: \(message)\n".utf8))
 }
 
+// SIGUSR1 means "SketchyBar was reloaded" (sent by `--resync`). Its default action
+// ends the process, so ignore it from the very start; a handler is added below, and a
+// signal that comes before it is covered by the startup resync.
+signal(SIGUSR1, SIG_IGN)
+
 // MARK: - Options
 
 let options: Options
@@ -61,6 +66,31 @@ if options.dumpWindows {
     exit(0)
 }
 
+let lockPath = FileManager.default.temporaryDirectory
+    .appendingPathComponent("sketchybar-menubar.lock").path
+
+// MARK: - --resync
+
+// Run from the end of sketchybarrc, so on every SketchyBar start, reload and restart.
+// A reload sets the bar back to visible and nothing tells this program, so the running
+// copy is asked to set it again. The running copy is the one holding the lock, and its
+// PID is in the lock file. Exits at once and quietly if none is running, so it never
+// slows down or breaks sketchybarrc.
+if options.resync {
+    let fd = open(lockPath, O_RDONLY)
+    // Getting a shared lock means no running copy holds the exclusive one.
+    guard fd >= 0, flock(fd, LOCK_SH | LOCK_NB) != 0 else { exit(0) }
+    guard let text = try? String(contentsOfFile: lockPath, encoding: .utf8),
+          let pid = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+          pid > 0 else { exit(0) }
+    // Make sure the PID still belongs to this program before signalling it.
+    var name = [CChar](repeating: 0, count: 64)
+    guard proc_name(pid, &name, UInt32(name.count)) > 0,
+          String(cString: name) == "sketchybar-menubar" else { exit(0) }
+    kill(pid, SIGUSR1)
+    exit(0)
+}
+
 // MARK: - One copy at a time
 
 // Two copies would fight over the bar, for example the brew service and a copy started
@@ -69,8 +99,6 @@ if options.dumpWindows {
 // `pkill -x sketchybar-menubar; sketchybar-menubar &` (from the README) starts the new
 // copy before the old one has finished exiting. A copy that gives up exits without
 // touching the bar, which the other copy owns.
-let lockPath = FileManager.default.temporaryDirectory
-    .appendingPathComponent("sketchybar-menubar.lock").path
 let lockFD = open(lockPath, O_RDWR | O_CREAT, 0o644)
 if lockFD >= 0 {
     var locked = flock(lockFD, LOCK_EX | LOCK_NB) == 0
@@ -224,6 +252,15 @@ for sig in [SIGTERM, SIGINT, SIGHUP] {
     source.resume()
     signalSources.append(source)
 }
+
+// SIGUSR1, from `sketchybar-menubar --resync` in sketchybarrc: SketchyBar was started,
+// reloaded or restarted, and shows the bar again. Set it as the menu bar requires.
+let resyncSource = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
+resyncSource.setEventHandler {
+    debug("SketchyBar reloaded: setting the bar again")
+    bar.reapply()
+}
+resyncSource.resume()
 
 // MARK: - Menu bar notifications
 

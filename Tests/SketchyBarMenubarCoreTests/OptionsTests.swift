@@ -7,8 +7,9 @@ final class OptionsTests: XCTestCase {
     }
 
     func testEveryFlag() throws {
-        let options = try parseOptions(["--debug", "--dump-windows", "--version", "-h"])
+        let options = try parseOptions(["--debug", "--dump-windows", "--resync", "--version", "-h"])
         XCTAssertTrue(options.debug)
+        XCTAssertTrue(options.resync)
         XCTAssertTrue(options.dumpWindows)
         XCTAssertTrue(options.showVersion)
         XCTAssertTrue(options.showHelp)

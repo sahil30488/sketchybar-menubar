@@ -5,6 +5,7 @@ public struct Options: Equatable, Sendable {
     public var showVersion = false
     public var debug = false
     public var dumpWindows = false
+    public var resync = false
 
     public init() {}
 }
@@ -28,6 +29,7 @@ public func parseOptions(_ args: [String]) throws -> Options {
         case "--version": options.showVersion = true
         case "--debug": options.debug = true
         case "--dump-windows": options.dumpWindows = true
+        case "--resync": options.resync = true
         default: throw OptionsError.unknownArgument(arg)
         }
     }
@@ -46,6 +48,9 @@ public let usage = """
       --dump-windows   Print the windows at the top of each display as JSON and exit
                        (attach this to bug reports, once with the menu bar hidden and
                        once with it shown)
+      --resync         Tell the running copy to set SketchyBar again, then exit. Put
+                       this at the end of sketchybarrc: a SketchyBar reload or restart
+                       shows the bar without telling anyone
       --version        Print the version and exit
       --help, -h       Show this help
 

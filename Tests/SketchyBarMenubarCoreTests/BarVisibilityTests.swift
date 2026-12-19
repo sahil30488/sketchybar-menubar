@@ -230,6 +230,34 @@ final class BarVisibilityTests: XCTestCase {
         XCTAssertEqual(fake.commands, [true, false])
     }
 
+    // A SketchyBar reload shows the bar while the menu bar is revealed. reapply() hides
+    // it again, without a conflict warning or alert.
+    func testReapplyRestoresTheBarAfterAReload() {
+        let fake = FakeBar()
+        let logged = LogRecorder()
+        let alerts = LogRecorder()
+        let bar = BarVisibility(commands: fake, log: logged.record, alert: alerts.record)
+        bar.setHidden(true)
+        bar.waitUntilIdle()
+        for _ in 0..<3 {
+            fake.changedElsewhere(hidden: false)  // the reload
+            bar.reapply()
+            bar.waitUntilIdle()
+            XCTAssertTrue(fake.hidden)
+        }
+        XCTAssertTrue(logged.messages.isEmpty, "a reload is not a conflict")
+        XCTAssertTrue(alerts.messages.isEmpty)
+    }
+
+    // Nothing was requested yet, so there is nothing to send again.
+    func testReapplyBeforeAnyRequestDoesNothing() {
+        let fake = FakeBar()
+        let bar = BarVisibility(commands: fake)
+        bar.reapply()
+        bar.waitUntilIdle()
+        XCTAssertTrue(fake.commands.isEmpty)
+    }
+
     // One change by something else can be harmless (a reload), so it only logs.
     func testOneConflictLogsButShowsNoAlert() {
         let fake = FakeBar()

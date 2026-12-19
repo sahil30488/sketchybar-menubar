@@ -58,6 +58,19 @@ swift build -c release
 cp .build/release/sketchybar-menubar /usr/local/bin/   # or anywhere on your PATH
 ```
 
+### Add one line to sketchybarrc
+
+A `sketchybar --reload`, or a restart of SketchyBar, shows the bar again without telling
+anyone. If the menu bar is showing at that moment, both bars overlap until it next
+slides away. Add this at the end of `sketchybarrc`, so SketchyBar tells
+sketchybar-menubar every time it starts or reloads:
+
+```sh
+sketchybar-menubar --resync
+```
+
+It returns at once, and does nothing if sketchybar-menubar is not running.
+
 ### Start it from your SketchyBar config instead
 
 If you would rather not use `brew services`, start it at the end of `sketchybarrc`:
@@ -80,6 +93,7 @@ sketchybar-menubar [--debug] [--dump-windows] [--version] [--help]
 |---|---|
 | `--debug` | Logs every menu bar event and SketchyBar command to stderr |
 | `--dump-windows` | Prints the windows at the top of each display as JSON, then exits |
+| `--resync` | Tells the running copy to set SketchyBar again, then exits. For the end of `sketchybarrc`, see [above](#add-one-line-to-sketchybarrc) |
 | `--version`, `--help` | The usual |
 
 It finds `sketchybar` on your `PATH` or in the usual Homebrew, Nix and MacPorts
@@ -201,7 +215,8 @@ What it does about each, without polling:
 | Anything else changing the bar | At the next menu bar notification | Logs a warning the first time and shows an alert the second time, then sets the bar as the menu bar requires |
 
 The last check asks SketchyBar for its state before each change, so it costs one extra
-query per notification and nothing while idle. A `sketchybar --reload` while the menu
+query per notification and nothing while idle. Without the
+[`--resync` line](#add-one-line-to-sketchybarrc), a `sketchybar --reload` while the menu
 bar shows can trigger it once, harmlessly, which is why the alert waits for a second
 change.
 
@@ -256,10 +271,18 @@ When you open an issue, include the log, your macOS version and the `--debug` ou
   pointer to the top edge. You should see `notification 1302`, then `notification 1301`
   when you move away.
 - **"sketchybar not found":** set `SKETCHYBAR_BIN`.
+- **SketchyBar shows over the menu bar after a `sketchybar --reload`:** add the
+  [`--resync` line](#add-one-line-to-sketchybarrc) to `sketchybarrc`.
 - **SketchyBar shows over the menu bar right after login:** fixed in 0.1.4. Run
   `brew upgrade sketchybar-menubar`.
 
 ## Changes
+
+### Unreleased
+
+- New `--resync` option for the end of `sketchybarrc`. A SketchyBar reload or restart
+  shows the bar again without telling anyone, so it overlapped the menu bar if that was
+  showing. `--resync` asks the running copy to set the bar again.
 
 ### 0.1.4
 

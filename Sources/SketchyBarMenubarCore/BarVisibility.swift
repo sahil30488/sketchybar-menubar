@@ -14,8 +14,8 @@ public protocol BarCommands: Sendable {
 // loop going, so a second notification could start a second command before the first
 // one finished.)
 //
-// @unchecked Sendable: confirmedHidden, conflicts, generation and failingSince are only
-// read and written on `queue`.
+// @unchecked Sendable: confirmedHidden, lastRequested, conflicts, generation and
+// failingSince are only read and written on `queue`.
 public final class BarVisibility: @unchecked Sendable {
     private let commands: BarCommands
     private let queue: DispatchQueue
@@ -25,6 +25,8 @@ public final class BarVisibility: @unchecked Sendable {
     // What the bar was last confirmed to be. nil means unknown (at start, or after a
     // failed command), so the next request is always applied.
     private var confirmedHidden: Bool? = nil
+    // The latest request, which reapply() sends again.
+    private var lastRequested: Bool?
     // How many times something else changed the bar during this run.
     private var conflicts = 0
 
@@ -54,6 +56,19 @@ public final class BarVisibility: @unchecked Sendable {
     // Queues the change and returns at once; safe to call from any thread.
     public func setHidden(_ hidden: Bool) {
         queue.async {
+            self.lastRequested = hidden
+            self.generation += 1
+            self.apply(hidden, generation: self.generation)
+        }
+    }
+
+    // SketchyBar was reloaded or restarted, which shows the bar again without telling
+    // anyone. Sends the latest request again, and does not count the difference as a
+    // conflict with another program.
+    public func reapply() {
+        queue.async {
+            guard let hidden = self.lastRequested else { return }
+            self.confirmedHidden = nil
             self.generation += 1
             self.apply(hidden, generation: self.generation)
         }
