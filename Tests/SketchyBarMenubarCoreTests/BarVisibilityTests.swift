@@ -161,6 +161,75 @@ final class BarVisibilityTests: XCTestCase {
         XCTAssertFalse(fake.hidden)
     }
 
+    // Right after login SketchyBar may start after this program, while the pointer rests
+    // at the top edge and no further notification comes. The failed request must be
+    // retried on its own once SketchyBar is up.
+    func testFailedRequestIsRetriedUntilSketchyBarAnswers() {
+        let fake = FakeBar()
+        let logged = LogRecorder()
+        let bar = BarVisibility(commands: fake, log: logged.record, retryInterval: 0.02, retryLimit: 5)
+        fake.reachable = false
+        bar.setHidden(true)
+        bar.waitUntilIdle()
+        XCTAssertFalse(fake.hidden)
+
+        fake.reachable = true
+        XCTAssertTrue(waitFor { fake.hidden }, "the retry applied the request")
+        bar.waitUntilIdle()
+        XCTAssertEqual(logged.messages.count, 2)
+        XCTAssertTrue(logged.messages[0].contains("trying again"))
+        XCTAssertTrue(logged.messages[1].contains("SketchyBar answered"))
+
+        // Once applied, nothing more is sent.
+        let sent = fake.commands.count
+        Thread.sleep(forTimeInterval: 0.1)
+        XCTAssertEqual(fake.commands.count, sent)
+    }
+
+    // A newer request replaces the one being retried.
+    func testNewerRequestReplacesAPendingRetry() {
+        let fake = FakeBar()
+        let bar = BarVisibility(commands: fake, retryInterval: 0.02, retryLimit: 5)
+        fake.reachable = false
+        bar.setHidden(true)
+        bar.setHidden(false)
+        bar.waitUntilIdle()
+        fake.reachable = true
+        Thread.sleep(forTimeInterval: 0.15)
+        bar.waitUntilIdle()
+        XCTAssertFalse(fake.hidden)
+        XCTAssertEqual(fake.commands.last, false)
+        XCTAssertFalse(fake.commands.dropFirst(2).contains(true), "the old hide was not retried")
+    }
+
+    // A SketchyBar that was quit on purpose is not polled forever.
+    func testRetriesStopAtTheLimit() {
+        let fake = FakeBar()
+        let logged = LogRecorder()
+        let bar = BarVisibility(commands: fake, log: logged.record, retryInterval: 0.01, retryLimit: 0.05)
+        fake.reachable = false
+        bar.setHidden(true)
+        XCTAssertTrue(waitFor { logged.messages.contains { $0.contains("stops trying") } })
+        let sent = fake.commands.count
+        Thread.sleep(forTimeInterval: 0.1)
+        XCTAssertEqual(fake.commands.count, sent, "no retries after the limit")
+    }
+
+    // showNow (on quit) cancels a pending retry, so a stale hide cannot follow it.
+    func testShowNowCancelsAPendingRetry() {
+        let fake = FakeBar()
+        let bar = BarVisibility(commands: fake, retryInterval: 0.02, retryLimit: 5)
+        fake.reachable = false
+        bar.setHidden(true)
+        bar.waitUntilIdle()
+        fake.reachable = true
+        bar.showNow()
+        Thread.sleep(forTimeInterval: 0.1)
+        bar.waitUntilIdle()
+        XCTAssertFalse(fake.hidden)
+        XCTAssertEqual(fake.commands, [true, false])
+    }
+
     // One change by something else can be harmless (a reload), so it only logs.
     func testOneConflictLogsButShowsNoAlert() {
         let fake = FakeBar()
@@ -198,6 +267,16 @@ final class BarVisibilityTests: XCTestCase {
         bar.waitUntilIdle()
         XCTAssertTrue(alerts.messages.isEmpty)
     }
+}
+
+// Polls until the condition holds, for up to `timeout` seconds.
+func waitFor(timeout: TimeInterval = 2, _ condition: () -> Bool) -> Bool {
+    let end = Date().addingTimeInterval(timeout)
+    while Date() < end {
+        if condition() { return true }
+        Thread.sleep(forTimeInterval: 0.01)
+    }
+    return condition()
 }
 
 final class LogRecorder: @unchecked Sendable {

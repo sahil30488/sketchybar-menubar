@@ -14,8 +14,8 @@ public protocol BarCommands: Sendable {
 // loop going, so a second notification could start a second command before the first
 // one finished.)
 //
-// @unchecked Sendable: confirmedHidden and conflicts are only read and written on
-// `queue`.
+// @unchecked Sendable: confirmedHidden, conflicts, generation and failingSince are only
+// read and written on `queue`.
 public final class BarVisibility: @unchecked Sendable {
     private let commands: BarCommands
     private let queue: DispatchQueue
@@ -28,33 +28,80 @@ public final class BarVisibility: @unchecked Sendable {
     // How many times something else changed the bar during this run.
     private var conflicts = 0
 
+    // Retrying after a failed command. Each request or showNow raises `generation`, so a
+    // pending retry of an older request sees it is out of date and stops.
+    private let retryInterval: TimeInterval
+    private let retryLimit: TimeInterval
+    private var generation = 0
+    private var failingSince: Date?
+
     public init(
         commands: BarCommands,
         queue: DispatchQueue = DispatchQueue(label: "sketchybar-menubar.commands"),
         log: @escaping @Sendable (String) -> Void = { _ in },
-        alert: @escaping @Sendable (String) -> Void = { _ in }
+        alert: @escaping @Sendable (String) -> Void = { _ in },
+        retryInterval: TimeInterval = 2,
+        retryLimit: TimeInterval = 120
     ) {
         self.commands = commands
         self.queue = queue
         self.log = log
         self.alert = alert
+        self.retryInterval = retryInterval
+        self.retryLimit = retryLimit
     }
 
     // Queues the change and returns at once; safe to call from any thread.
     public func setHidden(_ hidden: Bool) {
         queue.async {
-            self.checkForOtherChanges()
-            guard hidden != self.confirmedHidden else { return }
-            self.commands.setHidden(hidden)
-            // The sketchybar CLI exits with 0 even when SketchyBar is not running, so
-            // remember the new state only if SketchyBar reports it. Otherwise stay
-            // unknown, so the next notification or resync tries again.
-            if self.commands.reportsHidden() == hidden {
-                self.confirmedHidden = hidden
-            } else {
-                self.confirmedHidden = nil
-                self.log("could not set hidden=\(hidden) (is SketchyBar running?)")
+            self.generation += 1
+            self.apply(hidden, generation: self.generation)
+        }
+    }
+
+    private func apply(_ hidden: Bool, generation: Int) {
+        checkForOtherChanges()
+        guard hidden != confirmedHidden else { return }
+        commands.setHidden(hidden)
+        // The sketchybar CLI exits with 0 even when SketchyBar is not running, so
+        // remember the new state only if SketchyBar reports it.
+        if commands.reportsHidden() == hidden {
+            confirmedHidden = hidden
+            if let since = failingSince {
+                failingSince = nil
+                log("SketchyBar answered after \(Int(Date().timeIntervalSince(since).rounded())) s;"
+                    + " hidden=\(hidden ? "on" : "off") applied")
             }
+            return
+        }
+        confirmedHidden = nil
+        // Not applied, most often because SketchyBar has not started yet (right after
+        // login). Waiting for the next notification is not enough: with the pointer
+        // resting at the top edge, the menu bar stays revealed and none comes. So try
+        // again every few seconds, for a while: a SketchyBar that was quit on purpose
+        // is not polled forever.
+        let now = Date()
+        guard let since = failingSince else {
+            failingSince = now
+            log("could not set hidden=\(hidden ? "on" : "off") (is SketchyBar running?);"
+                + " trying again every \(Int(retryInterval)) s for up to \(Int(retryLimit)) s")
+            scheduleRetry(hidden, generation: generation)
+            return
+        }
+        if now.timeIntervalSince(since) >= retryLimit {
+            failingSince = nil
+            log("SketchyBar still did not answer after \(Int(retryLimit)) s, so this stops"
+                + " trying until the next menu bar change")
+            return
+        }
+        scheduleRetry(hidden, generation: generation)
+    }
+
+    private func scheduleRetry(_ hidden: Bool, generation: Int) {
+        queue.asyncAfter(deadline: .now() + retryInterval) {
+            // A newer request, or showNow, has taken over.
+            guard generation == self.generation else { return }
+            self.apply(hidden, generation: generation)
         }
     }
 
@@ -89,6 +136,7 @@ public final class BarVisibility: @unchecked Sendable {
     // Shows the bar once any queued command has finished, and waits until it is done.
     public func showNow() {
         queue.sync {
+            generation += 1
             commands.setHidden(false)
             confirmedHidden = nil
         }

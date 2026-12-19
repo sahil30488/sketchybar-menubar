@@ -100,7 +100,9 @@ When it quits, for any reason it can handle (Ctrl+C, `kill`, logout,
    positions needs no permissions.
 3. **Safe commands.** Commands run one at a time, in order. A change only counts once
    SketchyBar reports it, because the `sketchybar` command exits with success even
-   when SketchyBar is not running.
+   when SketchyBar is not running. If a change does not take, most often because
+   SketchyBar has not started yet right after login, it tries again every 2 seconds for
+   up to 2 minutes.
 4. **Watchdog while hidden.** While SketchyBar is hidden, it checks the menu bar's
    window every 2 seconds. If the menu bar has gone but 1301 never arrived, it shows
    SketchyBar and logs a warning. It runs only while the menu bar is revealed, so
@@ -232,7 +234,9 @@ tail -f "$(brew --prefix)/var/log/sketchybar-menubar.log"
 | `another sketchybar-menubar is already running` | A second copy started and exited. Run only one: the brew service or a copy from sketchybarrc |
 | `sketchybar-toggle is also running` | Stop sketchybar-toggle, which hides and shows the bar too |
 | `something else set SketchyBar to hidden=...` | Another tool, script or AeroSpace callback changes the bar. See [Conflicts](#conflicts) |
-| `could not set hidden=... (is SketchyBar running?)` | SketchyBar was not running, often right after login, before it started |
+| `could not set hidden=... (is SketchyBar running?); trying again` | SketchyBar was not running, often right after login, before it started. It tries again every 2 s |
+| `SketchyBar answered after N s` | SketchyBar came up and the change was applied. Nothing to do |
+| `SketchyBar still did not answer after 120 s` | SketchyBar is not running. It tries again at the next menu bar change |
 | `"Automatically hide and show the menu bar" is not set to Always or On Desktop Only` | Auto-hide is off, so it exited and left SketchyBar visible. Turn the setting on, then restart the service |
 
 For more detail, stop the service and run it in a terminal with `--debug`, which also
@@ -252,8 +256,17 @@ When you open an issue, include the log, your macOS version and the `--debug` ou
   pointer to the top edge. You should see `notification 1302`, then `notification 1301`
   when you move away.
 - **"sketchybar not found":** set `SKETCHYBAR_BIN`.
+- **SketchyBar shows over the menu bar right after login:** fixed in 0.1.4. Run
+  `brew upgrade sketchybar-menubar`.
 
 ## Changes
+
+### 0.1.4
+
+- Fixes SketchyBar showing over the menu bar after login. If the pointer rested at the
+  top edge, the menu bar was revealed before SketchyBar had started, so the hide
+  command failed, and no later notification came to retry it. A failed change is now
+  tried again every 2 s for up to 2 minutes.
 
 ### 0.1.3
 
