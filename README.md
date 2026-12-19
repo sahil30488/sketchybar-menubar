@@ -278,7 +278,7 @@ When you open an issue, include the log, your macOS version and the `--debug` ou
 
 ## Changes
 
-### Unreleased
+### 0.1.5
 
 - New `--resync` option for the end of `sketchybarrc`. A SketchyBar reload or restart
   shows the bar again without telling anyone, so it overlapped the menu bar if that was
