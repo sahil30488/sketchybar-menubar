@@ -69,10 +69,6 @@ guard let cli = SketchyBarCLI.find() else {
     log("sketchybar not found on PATH; set SKETCHYBAR_BIN to its full path")
     exit(1)
 }
-if System.menuBarAutoHide() != true {
-    log("warning: \"Automatically hide and show the menu bar\" does not seem to be on;"
-        + " the menu bar will always count as showing, so SketchyBar stays hidden")
-}
 debug("version \(version) on \(System.macOSVersion), using \(cli.path)")
 
 let bar = BarVisibility(commands: cli, log: { log($0) })
@@ -96,6 +92,7 @@ final class Watchdog: @unchecked Sendable {
         let t = DispatchSource.makeTimerSource(queue: .main)
         t.schedule(deadline: .now() + 2, repeating: 2, leeway: .milliseconds(500))
         t.setEventHandler { [self] in
+            quitIfAutoHideOff()
             guard state.tick(menuBarVisible: System.menuBarVisible()) else { return }
             stop()
             log("warning: the menu bar is gone but notification 1301 never arrived, so"
@@ -136,6 +133,18 @@ func fail(_ message: String) -> Never {
     bar.showNow()
     exit(1)
 }
+
+// With auto-hide off the menu bar never slides away, so there is nothing to do, and
+// running anyway would keep SketchyBar hidden for good. Checked at startup and, while
+// the bar is hidden, by the watchdog, in case the setting is turned off later.
+func quitIfAutoHideOff() {
+    guard System.menuBarAutoHide() != true else { return }
+    fail("\"Automatically hide and show the menu bar\" is not set to Always or On Desktop"
+        + " Only (_HIHideMenuBar is not 1), so SketchyBar is left visible and this exits."
+        + " Turn the setting on in System Settings, then run"
+        + " `brew services restart sketchybar-menubar`")
+}
+quitIfAutoHideOff()
 
 // MARK: - Restore the bar on quit
 

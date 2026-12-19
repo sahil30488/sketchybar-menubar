@@ -28,7 +28,9 @@ the pointer moves away. That guess breaks in common cases:
 ## Requirements
 
 - macOS with **"Automatically hide and show the menu bar"** turned on
-  (System Settings > Control Center). It warns at startup if this looks off.
+  (System Settings > Control Center), set to Always or On Desktop Only. If it is off, the
+  tool leaves SketchyBar visible and exits, at startup or as soon as you turn it off. Turn
+  it back on, then run `brew services restart sketchybar-menubar`.
 - SketchyBar.
 - Tested on **macOS 15.8, 26.7, 27.2.1 and 27.3**. See [Compatibility](#compatibility).
 
@@ -192,7 +194,7 @@ tail -f "$(brew --prefix)/var/log/sketchybar-menubar.log"
 | `warning: the menu bar is gone but notification 1301 never arrived` | macOS may have changed its notifications. Please open an issue with the log |
 | `SLSRegisterNotifyProc not found` or `could not register for notification` | This macOS version is not supported; SketchyBar was left visible |
 | `could not set hidden=... (is SketchyBar running?)` | SketchyBar was not running, often right after login, before it started |
-| `warning: "Automatically hide and show the menu bar" does not seem to be on` | Turn the setting on, or SketchyBar stays hidden |
+| `"Automatically hide and show the menu bar" is not set to Always or On Desktop Only` | Auto-hide is off, so it exited and left SketchyBar visible. Turn the setting on, then restart the service |
 
 For more detail, stop the service and run it in a terminal with `--debug`, which also
 logs every notification and command:
@@ -206,7 +208,7 @@ When you open an issue, include the log, your macOS version and the `--debug` ou
 
 ### Common problems
 
-- **SketchyBar never comes back:** check that auto-hide is on, then run with `--debug`.
+- **SketchyBar never comes back:** run with `--debug` and check the log.
 - **Nothing happens:** run `sketchybar-menubar --debug` in a terminal and move the
   pointer to the top edge. You should see `notification 1302`, then `notification 1301`
   when you move away.

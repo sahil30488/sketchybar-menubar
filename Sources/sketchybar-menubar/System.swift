@@ -31,9 +31,12 @@ enum System {
         MenuBarDetector.menuBarVisible(windows: windows(), displays: displays())
     }
 
-    // The "Automatically hide and show the menu bar" setting, as far as it can be read.
-    // nil if the key is missing (macOS's default, which means not hidden).
+    // The "Automatically hide and show the menu bar" setting, as far as it can be read:
+    // true for Always and On Desktop Only, the choices that hide it on the desktop.
+    // nil if the key is missing (macOS's default, which means not hidden). Synchronizes
+    // first, so a change made in System Settings while this runs is seen.
     static func menuBarAutoHide() -> Bool? {
+        CFPreferencesAppSynchronize(kCFPreferencesAnyApplication)
         let value = CFPreferencesCopyAppValue("_HIHideMenuBar" as CFString, kCFPreferencesAnyApplication)
         return (value as? NSNumber)?.boolValue
     }
