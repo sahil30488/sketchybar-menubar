@@ -91,34 +91,49 @@ When it quits, for any reason it can handle (Ctrl+C, `kill`, logout,
    when the auto-hidden menu bar is revealed, and `kCGSServerHidBackstopMenuBar` (1301)
    once it has slid away. An open menu keeps the menu bar revealed, so 1301 waits until
    the menu closes. The program sleeps until one arrives, then runs
-   `sketchybar --bar hidden=on` or `hidden=off`. Before showing the bar on 1301, it
-   checks that no other display's menu bar is still visible.
+   `sketchybar --bar hidden=on` or `hidden=off`.
 2. **Direct check.** At startup, after wake and after display changes, it also looks at
    the menu bar's window directly, in case a notification was missed. Reading window
    positions needs no permissions.
 3. **Safe commands.** Commands run one at a time, in order. A change only counts once
    SketchyBar reports it, because the `sketchybar` command exits with success even
    when SketchyBar is not running.
+4. **Watchdog while hidden.** While SketchyBar is hidden, it checks the menu bar's
+   window every 2 seconds. If the menu bar has gone but 1301 never arrived, it shows
+   SketchyBar and logs a warning. It runs only while the menu bar is revealed, so
+   nothing runs while idle. It cannot work in full-screen apps (see
+   [Compatibility](#compatibility)).
 
 The notifications come from SkyLight, a **private** macOS framework that SketchyBar
-itself also relies on. Apple does not document it, so a macOS update can change it. If
-that happens, sketchybar-menubar exits with a clear message and SketchyBar simply stays
-visible.
+itself also relies on. Apple does not document it, so a macOS update can change it.
+sketchybar-menubar is built so that such a change leaves SketchyBar visible, never stuck
+hidden, and says so in [its log](#check-the-log):
+
+| If a macOS update... | What happens |
+|---|---|
+| removes the registration call | It shows SketchyBar, logs `SLSRegisterNotifyProc not found` and exits |
+| stops sending 1301 | The watchdog shows SketchyBar 2 to 4 seconds after the menu bar goes, and logs a warning (not in full-screen apps) |
+| stops sending both notifications | SketchyBar stays visible and the menu bar slides over it; `--debug` shows no `notification` lines |
 
 ## Compatibility
 
 | macOS | Status |
 |---|---|
-| 27.3 | Tested: menus, quick and repeated reveals |
+| 27.3 | Tested: menus, quick and repeated reveals, full-screen apps |
 | 27.2.1 | Tested: menus, quick and repeated reveals, sleep, restart, logout |
 | 27.0 to 27.2 | Likely: Apple's binaries in these versions contain the notification names |
 | 26.7, 15.8 | Tested in CI on every push and weekly: with auto-hide on, a scripted pointer reveals and hides the menu bar three times, and the notifications, window check and SketchyBar commands are all checked. Menus are not covered there |
 | Older | Unknown; needs macOS 13 or later to run |
 
-Several displays: a menu bar showing on any display hides SketchyBar on all of them.
-When one display's menu bar slides away while another's is still showing (with
-"Displays have separate Spaces" on), SketchyBar stays hidden until that one goes too.
-This is untested with real displays.
+Several displays: this is untested. At startup, after wake and after display changes,
+a menu bar showing on any display hides SketchyBar on all of them. After that, each
+notification decides, and it is not known whether macOS sends them per display.
+
+Full-screen apps: hiding and showing work as usual. The window check cannot tell there
+whether the menu bar is hidden, because macOS keeps a menu bar window at the top of the
+screen either way. So if sketchybar-menubar starts or the Mac wakes while a full-screen
+app is in front, SketchyBar stays hidden until the menu bar next slides down and away,
+and the watchdog cannot help there.
 
 ### Why it works across versions
 
@@ -163,6 +178,33 @@ If you run a macOS version not listed above, please open an issue with:
 Reports from setups with several displays are just as welcome.
 
 ## Troubleshooting
+
+### Check the log
+
+When it runs as a brew service, everything it prints goes to one file:
+
+```sh
+tail -f "$(brew --prefix)/var/log/sketchybar-menubar.log"
+```
+
+| Log line | Meaning |
+|---|---|
+| `warning: the menu bar is gone but notification 1301 never arrived` | macOS may have changed its notifications. Please open an issue with the log |
+| `SLSRegisterNotifyProc not found` or `could not register for notification` | This macOS version is not supported; SketchyBar was left visible |
+| `could not set hidden=... (is SketchyBar running?)` | SketchyBar was not running, often right after login, before it started |
+| `warning: "Automatically hide and show the menu bar" does not seem to be on` | Turn the setting on, or SketchyBar stays hidden |
+
+For more detail, stop the service and run it in a terminal with `--debug`, which also
+logs every notification and command:
+
+```sh
+brew services stop sketchybar-menubar
+sketchybar-menubar --debug
+```
+
+When you open an issue, include the log, your macOS version and the `--debug` output.
+
+### Common problems
 
 - **SketchyBar never comes back:** check that auto-hide is on, then run with `--debug`.
 - **Nothing happens:** run `sketchybar-menubar --debug` in a terminal and move the

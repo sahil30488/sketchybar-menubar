@@ -8,11 +8,14 @@
 // How: the window server (SkyLight, a private framework) sends notification 1302
 // (kCGSServerShowBackstopMenuBar) when the auto-hidden menu bar is revealed, and 1301
 // (kCGSServerHidBackstopMenuBar) once it has slid away. An open menu keeps the menu bar
-// revealed, so 1301 waits until the menu closes. On 1301 it shows the bar only if no
-// menu bar is still visible, which matters with several displays. Nothing runs in
-// between, so it uses no CPU while idle. The menu bar's window is also read directly
+// revealed, so 1301 waits until the menu closes. Nothing runs in between, so it uses
+// no CPU while idle. The menu bar's window is also read directly
 // at startup, after wake and after display changes, the moments a notification could
 // be missed.
+//
+// If a macOS update breaks this, SketchyBar should end up visible, never stuck hidden:
+// failures at startup show the bar before exiting, and while the bar is hidden a
+// watchdog shows it again if the menu bar goes away without 1301.
 
 import AppKit
 import SketchyBarMenubarCore
@@ -74,10 +77,64 @@ debug("version \(version) on \(System.macOSVersion), using \(cli.path)")
 
 let bar = BarVisibility(commands: cli, log: { log($0) })
 
+// While SketchyBar is hidden, checks the menu bar's window every 2 s, in case the menu
+// bar slid away without notification 1301. Nothing runs while the bar is shown, which
+// is almost all the time. In a full-screen app the window always looks visible, so the
+// watchdog never fires there: it cannot help, but it cannot show the bar wrongly either.
+// Only main-queue code touches `state` and `timer`.
+final class Watchdog: @unchecked Sendable {
+    private var state = HiddenWatchdog()
+    private var timer: DispatchSourceTimer?
+
+    func barHidden(_ hidden: Bool) {
+        onMain { [self] in hidden ? start() : stop() }
+    }
+
+    private func start() {
+        state.start()
+        guard timer == nil else { return }
+        let t = DispatchSource.makeTimerSource(queue: .main)
+        t.schedule(deadline: .now() + 2, repeating: 2, leeway: .milliseconds(500))
+        t.setEventHandler { [self] in
+            guard state.tick(menuBarVisible: System.menuBarVisible()) else { return }
+            stop()
+            log("warning: the menu bar is gone but notification 1301 never arrived, so"
+                + " SketchyBar is shown again. macOS may have changed; please open an issue"
+                + " with this log")
+            bar.setHidden(false)
+        }
+        t.resume()
+        timer = t
+    }
+
+    private func stop() {
+        state.stop()
+        timer?.cancel()
+        timer = nil
+    }
+
+    private func onMain(_ work: @escaping @Sendable () -> Void) {
+        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
+    }
+}
+let watchdog = Watchdog()
+
+@Sendable func setBarHidden(_ hidden: Bool) {
+    bar.setHidden(hidden)
+    watchdog.barHidden(hidden)
+}
+
 @Sendable func resync(_ reason: String) {
     let visible = System.menuBarVisible()
     debug("\(reason): menu bar \(visible ? "shown" : "hidden")")
-    bar.setHidden(visible)
+    setBarHidden(visible)
+}
+
+// For failures after startup checks: show the bar, so it is never left hidden, then quit.
+func fail(_ message: String) -> Never {
+    log(message)
+    bar.showNow()
+    exit(1)
 }
 
 // MARK: - Restore the bar on quit
@@ -112,37 +169,21 @@ typealias NotifyProc = @convention(c) (UInt32, UnsafeMutableRawPointer?, Int, Un
 typealias RegisterFn = @convention(c) (NotifyProc, UInt32, UnsafeMutableRawPointer?) -> Int32
 guard let skyLight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_NOW),
       let symbol = dlsym(skyLight, "SLSRegisterNotifyProc") else {
-    log("SLSRegisterNotifyProc not found; this macOS version is not supported")
-    exit(1)
+    fail("SLSRegisterNotifyProc not found; this macOS version is not supported")
 }
 let register = unsafeBitCast(symbol, to: RegisterFn.self)
 
-// 1301 means one menu bar has slid away. With "Displays have separate Spaces" every
-// display has its own menu bar, so another one may still be showing, perhaps with a
-// menu open. Show the bar only if no menu bar is visible. On macOS 27.3 the menu bar's
-// window is already gone when 1301 arrives; check once more shortly after anyway, in
-// case a macOS version keeps it a moment longer, so the bar is not left hidden.
-@Sendable func menuBarHid() {
-    if !System.menuBarVisible() {
-        bar.setHidden(false)
-        return
-    }
-    debug("a menu bar is still showing; checking again in 0.5 s")
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { resync("recheck after 1301") }
-}
-
 let onNotify: NotifyProc = { type, _, _, _ in
     debug("notification \(type): menu bar \(type == kCGSServerShowBackstopMenuBar ? "shown" : "hidden")")
-    if type == kCGSServerShowBackstopMenuBar {
-        bar.setHidden(true)  // hiding early is always safe
-    } else {
-        menuBarHid()
-    }
+    // 1301 is trusted as it is, without checking the menu bar's window first. In a
+    // full-screen app macOS adds a second menu bar window that stays at the top of the
+    // screen even while the menu bar is hidden, so the window check would keep the bar
+    // hidden there until the app leaves full screen (seen on macOS 27.3).
+    setBarHidden(type == kCGSServerShowBackstopMenuBar)
 }
 for type in [kCGSServerShowBackstopMenuBar, kCGSServerHidBackstopMenuBar] {
     if register(onNotify, type, nil) != 0 {
-        log("could not register for notification \(type)")
-        exit(1)
+        fail("could not register for notification \(type); this macOS version is not supported")
     }
 }
 
