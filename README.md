@@ -30,7 +30,7 @@ the pointer moves away. That guess breaks in common cases:
 - macOS with **"Automatically hide and show the menu bar"** turned on
   (System Settings > Control Center). It warns at startup if this looks off.
 - SketchyBar.
-- Tested on **macOS 15.8, 26.7 and 27.2.1**. See [Compatibility](#compatibility).
+- Tested on **macOS 15.8, 26.7, 27.2.1 and 27.3**. See [Compatibility](#compatibility).
 
 ## Install
 
@@ -91,7 +91,8 @@ When it quits, for any reason it can handle (Ctrl+C, `kill`, logout,
    when the auto-hidden menu bar is revealed, and `kCGSServerHidBackstopMenuBar` (1301)
    once it has slid away. An open menu keeps the menu bar revealed, so 1301 waits until
    the menu closes. The program sleeps until one arrives, then runs
-   `sketchybar --bar hidden=on` or `hidden=off`.
+   `sketchybar --bar hidden=on` or `hidden=off`. Before showing the bar on 1301, it
+   checks that no other display's menu bar is still visible.
 2. **Direct check.** At startup, after wake and after display changes, it also looks at
    the menu bar's window directly, in case a notification was missed. Reading window
    positions needs no permissions.
@@ -108,13 +109,16 @@ visible.
 
 | macOS | Status |
 |---|---|
+| 27.3 | Tested: menus, quick and repeated reveals |
 | 27.2.1 | Tested: menus, quick and repeated reveals, sleep, restart, logout |
-| 27.0 to 27.3 | Likely: Apple's binaries in these versions contain the notification names |
+| 27.0 to 27.2 | Likely: Apple's binaries in these versions contain the notification names |
 | 26.7, 15.8 | Tested in CI on every push and weekly: with auto-hide on, a scripted pointer reveals and hides the menu bar three times, and the notifications, window check and SketchyBar commands are all checked. Menus are not covered there |
 | Older | Unknown; needs macOS 13 or later to run |
 
 Several displays: a menu bar showing on any display hides SketchyBar on all of them.
-This is untested.
+When one display's menu bar slides away while another's is still showing (with
+"Displays have separate Spaces" on), SketchyBar stays hidden until that one goes too.
+This is untested with real displays.
 
 ### Why it works across versions
 
@@ -140,8 +144,8 @@ They are confirmed on macOS 15.8 and 26.7 by this project's
 runners. An earlier probe elsewhere that saw nothing on 26.5.1 never revealed the menu
 bar while it listened.
 
-The startup check reads the menu bar's window directly. On macOS 15.8, 26.7 and 27.2
-the menu bar is the same kind of window: a full-width "Window Server" window on
+The startup check reads the menu bar's window directly. On macOS 15.8, 26.7, 27.2 and
+27.3 the menu bar is the same kind of window: a full-width "Window Server" window on
 layer 24. Control Center's small windows next to it are the status icons, not the menu
 bar.
 

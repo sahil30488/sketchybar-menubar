@@ -8,9 +8,11 @@
 // How: the window server (SkyLight, a private framework) sends notification 1302
 // (kCGSServerShowBackstopMenuBar) when the auto-hidden menu bar is revealed, and 1301
 // (kCGSServerHidBackstopMenuBar) once it has slid away. An open menu keeps the menu bar
-// revealed, so 1301 waits until the menu closes. Nothing runs in between, so it uses
-// no CPU while idle. The menu bar's window is also read directly at startup,
-// after wake and after display changes, the moments a notification could be missed.
+// revealed, so 1301 waits until the menu closes. On 1301 it shows the bar only if no
+// menu bar is still visible, which matters with several displays. Nothing runs in
+// between, so it uses no CPU while idle. The menu bar's window is also read directly
+// at startup, after wake and after display changes, the moments a notification could
+// be missed.
 
 import AppKit
 import SketchyBarMenubarCore
@@ -115,9 +117,27 @@ guard let skyLight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framewor
 }
 let register = unsafeBitCast(symbol, to: RegisterFn.self)
 
+// 1301 means one menu bar has slid away. With "Displays have separate Spaces" every
+// display has its own menu bar, so another one may still be showing, perhaps with a
+// menu open. Show the bar only if no menu bar is visible. On macOS 27.3 the menu bar's
+// window is already gone when 1301 arrives; check once more shortly after anyway, in
+// case a macOS version keeps it a moment longer, so the bar is not left hidden.
+@Sendable func menuBarHid() {
+    if !System.menuBarVisible() {
+        bar.setHidden(false)
+        return
+    }
+    debug("a menu bar is still showing; checking again in 0.5 s")
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { resync("recheck after 1301") }
+}
+
 let onNotify: NotifyProc = { type, _, _, _ in
     debug("notification \(type): menu bar \(type == kCGSServerShowBackstopMenuBar ? "shown" : "hidden")")
-    bar.setHidden(type == kCGSServerShowBackstopMenuBar)
+    if type == kCGSServerShowBackstopMenuBar {
+        bar.setHidden(true)  // hiding early is always safe
+    } else {
+        menuBarHid()
+    }
 }
 for type in [kCGSServerShowBackstopMenuBar, kCGSServerHidBackstopMenuBar] {
     if register(onNotify, type, nil) != 0 {
