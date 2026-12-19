@@ -16,6 +16,9 @@
 // If a macOS update breaks this, SketchyBar should end up visible, never stuck hidden:
 // failures at startup show the bar before exiting, and while the bar is hidden a
 // watchdog shows it again if the menu bar goes away without 1301.
+//
+// Problems the person has to fix (a conflict, auto-hide off, an unsupported macOS) are
+// logged and also shown in an alert window, at most once each per run.
 
 import AppKit
 import SketchyBarMenubarCore
@@ -81,6 +84,8 @@ if lockFD >= 0 {
         log("another sketchybar-menubar is already running (PID \(holder)), so this one exits."
             + " Run only one: either `brew services start sketchybar-menubar` or a copy"
             + " started from sketchybarrc")
+        Alert.showAndWait("Another copy is already running (PID \(holder)), so this one quit."
+            + " Run only one: either the brew service or a copy started from your sketchybarrc.")
         exit(1)
     }
     ftruncate(lockFD, 0)
@@ -98,6 +103,8 @@ let debugEnabled = options.debug
 
 guard let cli = SketchyBarCLI.find() else {
     log("sketchybar not found on PATH; set SKETCHYBAR_BIN to its full path")
+    Alert.showAndWait("The sketchybar command was not found, so this quit. Install"
+        + " SketchyBar, or set SKETCHYBAR_BIN to the full path of the sketchybar binary.")
     exit(1)
 }
 // sketchybar-toggle is the tool most users come from. Running both makes them fight.
@@ -105,10 +112,13 @@ for (pid, name) in System.processNames() where name == "sketchybar-toggle" {
     log("warning: sketchybar-toggle is also running (PID \(pid)). It hides and shows"
         + " SketchyBar too, so the two will fight. Stop it, and remove it from sketchybarrc"
         + " or `brew services stop sketchybar-toggle`")
+    Alert.show("sketchybar-toggle is also running (PID \(pid)). It hides and shows SketchyBar"
+        + " too, so the two will fight over the bar. Stop it, and remove it from your"
+        + " sketchybarrc or run `brew services stop sketchybar-toggle`.")
 }
 debug("version \(version) on \(System.macOSVersion), using \(cli.path)")
 
-let bar = BarVisibility(commands: cli, log: { log($0) })
+let bar = BarVisibility(commands: cli, log: { log($0) }, alert: { Alert.show($0) })
 
 // While SketchyBar is hidden, checks the menu bar's window every 2 s, in case the menu
 // bar slid away without notification 1301. Nothing runs while the bar is shown, which
@@ -135,6 +145,9 @@ final class Watchdog: @unchecked Sendable {
             log("warning: the menu bar is gone but notification 1301 never arrived, so"
                 + " SketchyBar is shown again. macOS may have changed; please open an issue"
                 + " with this log")
+            Alert.show("The menu bar went away without the usual signal from macOS, so"
+                + " SketchyBar was shown again. macOS may have changed. Please open an issue"
+                + " on GitHub with the log.")
             bar.setHidden(false)
         }
         t.resume()
@@ -164,11 +177,19 @@ let watchdog = Watchdog()
     setBarHidden(visible)
 }
 
-// For failures after startup checks: show the bar, so it is never left hidden, then quit.
-func fail(_ message: String) -> Never {
+// For failures after startup checks: show the bar, so it is never left hidden, tell the
+// person why, then quit.
+func fail(_ message: String, alert: String) -> Never {
     log(message)
     bar.showNow()
+    Alert.showAndWait(alert)
     exit(1)
+}
+
+func failUnsupported(_ message: String) -> Never {
+    fail("\(message); this macOS version is not supported",
+         alert: "This macOS version is not supported (\(message)), so SketchyBar is"
+        + " left visible and this quit. Please open an issue on GitHub with the log.")
 }
 
 // With auto-hide off the menu bar never slides away, so there is nothing to do, and
@@ -179,7 +200,11 @@ func quitIfAutoHideOff() {
     fail("\"Automatically hide and show the menu bar\" is not set to Always or On Desktop"
         + " Only (_HIHideMenuBar is not 1), so SketchyBar is left visible and this exits."
         + " Turn the setting on in System Settings, then run"
-        + " `brew services restart sketchybar-menubar`")
+        + " `brew services restart sketchybar-menubar`",
+         alert: "\"Automatically hide and show the menu bar\" is off, so there is nothing to"
+            + " do: SketchyBar is left visible and this quit. Turn the setting on in System"
+            + " Settings, then run `brew services restart sketchybar-menubar`. Or, if you"
+            + " want it off, run `brew services stop sketchybar-menubar`.")
 }
 quitIfAutoHideOff()
 
@@ -215,7 +240,7 @@ typealias NotifyProc = @convention(c) (UInt32, UnsafeMutableRawPointer?, Int, Un
 typealias RegisterFn = @convention(c) (NotifyProc, UInt32, UnsafeMutableRawPointer?) -> Int32
 guard let skyLight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_NOW),
       let symbol = dlsym(skyLight, "SLSRegisterNotifyProc") else {
-    fail("SLSRegisterNotifyProc not found; this macOS version is not supported")
+    failUnsupported("SLSRegisterNotifyProc not found")
 }
 let register = unsafeBitCast(symbol, to: RegisterFn.self)
 
@@ -229,7 +254,7 @@ let onNotify: NotifyProc = { type, _, _, _ in
 }
 for type in [kCGSServerShowBackstopMenuBar, kCGSServerHidBackstopMenuBar] {
     if register(onNotify, type, nil) != 0 {
-        fail("could not register for notification \(type); this macOS version is not supported")
+        failUnsupported("could not register for notification \(type)")
     }
 }
 

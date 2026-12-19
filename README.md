@@ -194,13 +194,26 @@ What it does about each, without polling:
 
 | Conflict | Noticed | What happens |
 |---|---|---|
-| A second copy | At startup | It waits up to 3 s for the first to exit (so `pkill -x sketchybar-menubar; sketchybar-menubar &` works), then exits without touching the bar |
-| sketchybar-toggle running | At startup | Logs a warning naming its PID |
-| Anything else changing the bar | At the next menu bar notification | Logs a warning once per run, then sets the bar as the menu bar requires |
+| A second copy | At startup | It waits up to 3 s for the first to exit (so `pkill -x sketchybar-menubar; sketchybar-menubar &` works), then shows an alert and exits without touching the bar |
+| sketchybar-toggle running | At startup | Logs a warning naming its PID and shows an alert |
+| Anything else changing the bar | At the next menu bar notification | Logs a warning the first time and shows an alert the second time, then sets the bar as the menu bar requires |
 
 The last check asks SketchyBar for its state before each change, so it costs one extra
 query per notification and nothing while idle. A `sketchybar --reload` while the menu
-bar shows can trigger it once, harmlessly.
+bar shows can trigger it once, harmlessly, which is why the alert waits for a second
+change.
+
+### Alerts
+
+Problems you have to fix also appear in a small alert window, because few people read
+the log: the conflicts above, auto-hide being off, an unsupported macOS, `sketchybar`
+not found, and the watchdog having to show the bar. Each appears at most once per run,
+and the alert closes on its own after 30 seconds. It takes keyboard focus while it is
+open, so pressing Return closes it.
+
+It uses an alert rather than a notification banner because a command-line tool cannot
+ask for notification permission, and macOS silently drops banners sent through
+`osascript` unless Script Editor may post notifications.
 
 ## Troubleshooting
 
@@ -239,6 +252,33 @@ When you open an issue, include the log, your macOS version and the `--debug` ou
   pointer to the top edge. You should see `notification 1302`, then `notification 1301`
   when you move away.
 - **"sketchybar not found":** set `SKETCHYBAR_BIN`.
+
+## Changes
+
+### Unreleased
+
+- Problems you have to fix also show an alert window, not only a log line. See
+  [Alerts](#alerts).
+
+### 0.1.2
+
+- Exits and leaves SketchyBar visible when "Automatically hide and show the menu bar"
+  is off, or is turned off while it runs.
+- Only one copy runs at a time. A second copy exits and says which PID holds the lock.
+- Warns when sketchybar-toggle is running, and when anything else changes the bar.
+  After such a change it no longer skips a show or hide that is needed.
+
+### 0.1.1
+
+- Fail-safe: every startup failure shows SketchyBar before exiting, and a watchdog shows
+  it again if the menu bar goes away without notification 1301.
+- Trusts notification 1301 again, after a check of the menu bar's window kept
+  SketchyBar hidden in full-screen apps.
+- Tested on macOS 27.3. The README explains how to read the log.
+
+### 0.1.0
+
+- First release.
 
 ## Development
 

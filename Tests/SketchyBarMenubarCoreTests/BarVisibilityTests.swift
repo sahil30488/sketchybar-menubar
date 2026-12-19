@@ -160,6 +160,44 @@ final class BarVisibilityTests: XCTestCase {
         XCTAssertTrue(logged.messages.isEmpty)
         XCTAssertFalse(fake.hidden)
     }
+
+    // One change by something else can be harmless (a reload), so it only logs.
+    func testOneConflictLogsButShowsNoAlert() {
+        let fake = FakeBar()
+        let alerts = LogRecorder()
+        let bar = BarVisibility(commands: fake, alert: alerts.record)
+        bar.setHidden(false)
+        bar.waitUntilIdle()
+        fake.changedElsewhere(hidden: true)
+        bar.setHidden(false)
+        bar.waitUntilIdle()
+        XCTAssertTrue(alerts.messages.isEmpty)
+    }
+
+    // A second change means something is fighting over the bar: one alert, never more.
+    func testRepeatedConflictsShowOneAlert() {
+        let fake = FakeBar()
+        let alerts = LogRecorder()
+        let bar = BarVisibility(commands: fake, alert: alerts.record)
+        bar.setHidden(false)
+        for _ in 0..<5 {
+            bar.waitUntilIdle()
+            fake.changedElsewhere(hidden: true)
+            bar.setHidden(false)
+        }
+        bar.waitUntilIdle()
+        XCTAssertEqual(alerts.messages.count, 1)
+        XCTAssertTrue(alerts.messages[0].contains("keeps changing"))
+    }
+
+    func testNoAlertWhenNothingElseChangedTheBar() {
+        let fake = FakeBar()
+        let alerts = LogRecorder()
+        let bar = BarVisibility(commands: fake, alert: alerts.record)
+        for hidden in [true, false, true, false, false, true] { bar.setHidden(hidden) }
+        bar.waitUntilIdle()
+        XCTAssertTrue(alerts.messages.isEmpty)
+    }
 }
 
 final class LogRecorder: @unchecked Sendable {
