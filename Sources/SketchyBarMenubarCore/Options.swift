@@ -1,4 +1,4 @@
-public let version = "0.1.2"
+public let version = "0.1.3"
 
 public struct Options: Equatable, Sendable {
     public var showHelp = false

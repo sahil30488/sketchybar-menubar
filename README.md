@@ -255,7 +255,7 @@ When you open an issue, include the log, your macOS version and the `--debug` ou
 
 ## Changes
 
-### Unreleased
+### 0.1.3
 
 - Problems you have to fix also show an alert window, not only a log line. See
   [Alerts](#alerts).
